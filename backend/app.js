@@ -6,38 +6,122 @@ app.use(express.json());
 app.use(express.urlencoded({extended:true}));
 app.set('view engine','ejs');
 
+let cachedVideos=[];
+
+function getPlaylistVideos(url) {
+  return new Promise((resolve, reject) => {
+    const ytdlp = spawn("yt-dlp", [
+      "--js-runtimes", "node",
+      "-j",
+      url
+    ]);
+
+    let videos = [];
+    let index = 0;
+    let buffer = "";
+
+    function handleData(data){
+      console.log(data)
+      buffer += data.toString();
+
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.trim().startsWith("{")) continue;
+
+        const video = JSON.parse(line);
+
+        videos.push({
+          index: index++,
+          id: video.id,
+          title: video.title,
+          thumbnail: video.thumbnail
+        });
+        //console.log("hello : "+video)
+        console.log("hello"+JSON.stringify(videos, null, 2));
+      }
+    }
+    
+    ytdlp.stdout.on("data",handleData);
+    ytdlp.stderr.on("data",handleData);
+
+    ytdlp.on("close", () => {
+        resolve(videos);
+    });
+
+    ytdlp.on("error", reject);
+  });
+}
+
+function downloadSingleVideo(video) {
+  return new Promise((resolve, reject) => {
+    const videoUrl = `https://www.youtube.com/watch?v=${video.id}`;
+
+    const ytdlp = spawn("yt-dlp", [
+      "--js-runtimes", "node",
+      "-f", "bv*+ba/b",
+      "--merge-output-format", "mp4",
+      "-o", "downloads/%(title)s.%(ext)s",
+      videoUrl
+    ]);
+
+    ytdlp.stdout.on("data", data => {
+      console.log(data.toString());
+    });
+
+    ytdlp.stderr.on("data", data => {
+      console.log(data.toString());
+    });
+
+    ytdlp.on("close", () => resolve());
+    ytdlp.on("error", reject);
+  });
+}
+
+
 app.get('/',(req,res)=>{
     res.render('index');
 })
 
-app.post('/download',(req,res)=>{
-    let {url}=req.body;
-
-    if(!url){
-        return res.send("Please enter a valid URL");
+app.post('/download',async (req,res)=>{
+    console.log('Hi')
+    const url = req.body.url;
+    if (!url) {
+        return res.status(400).json({ error: "URL required" });
     }
 
-    const yt = spawn("yt-dlp", [
-        "-f", "bv*+ba/b",
-        "-o", "C:/Users/Rupayan/Downloads/%(title)s.%(ext)s",
-        url
-    ]);
-
-    yt.stdout.on('data', (data) => {
-        console.log(`stdout: ${data}`);
-    });
-
-    yt.stderr.on('data', (data) => {
-        console.error(`stderr: ${data}`);
-    });
-
-    yt.on('close', (code) => {
-        console.log(`child process exited with code ${code}`);
-    });
-
-    res.send("Downloading...");
-
+    const videos = await getPlaylistVideos(url);
+    cachedVideos=videos
+    res.render("chooseVideos",{videos});
 })
+
+app.post('/startDownload', async (req, res) => {
+  const start = parseInt(req.body.start);
+  const end = parseInt(req.body.end);
+
+  if (
+    isNaN(start) ||
+    isNaN(end) ||
+    start < 0 ||
+    end >= cachedVideos.length ||
+    start > end
+  ) {
+    return res.status(400).send("Invalid range");
+  }
+
+  res.send(`Downloading videos from ${start} to ${end}`);
+
+  // 🔥 Download sequentially (safe)
+  for (let i = start; i <= end; i++) {
+    const video = cachedVideos[i];
+    console.log("Downloading:", video.title);
+    await downloadSingleVideo(video);
+  }
+
+  console.log("All downloads completed");
+});
+
 
 app.listen(3000,()=>{
     console.log("Server is running on port 3000");

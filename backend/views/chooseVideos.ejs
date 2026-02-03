@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Select Videos</title>
+  <style>
+    body { font-family: Arial; padding: 20px; }
+    .video { margin-bottom: 6px; }
+    input { margin: 5px; }
+    button { padding: 6px 12px; }
+  </style>
+</head>
+<body>
+
+<h2>Playlist Videos</h2>
+
+<!-- RANGE INPUTS -->
+<form action="/startDownload" method="POST">
+
+  <label>Starting Index:</label>
+  <input
+    type="number"
+    name="start"
+    value="0"
+    min="0"
+    max="<%= videos.length - 1 %>"
+  />
+
+  <label>Ending Index:</label>
+  <input
+    type="number"
+    name="end"
+    value="<%= videos.length - 1 %>"
+    min="0"
+    max="<%= videos.length - 1 %>"
+  />
+
+  <br><br>
+
+  <!-- VIDEO LIST -->
+  <% videos.forEach(video => { %>
+    <div class="video">
+      <strong><%= video.index %></strong> :
+      <%= video.title %>
+    </div>
+  <% }) %>
+
+  <br>
+
+  <button type="submit">Download</button>
+</form>
+
+</body>
+</html>
