@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Download Progress</title>
+</head>
+<body>
+
+<h2 id="status">Starting download…</h2>
+
+<script>
+  const source = new EventSource("/progress");
+
+  source.onmessage = function (event) {
+    if (event.data === "completed") {
+      document.getElementById("status").innerText =
+        "All downloads completed ✅";
+    } else {
+      document.getElementById("status").innerText =
+        "Downloading… " + event.data + "%";
+    }
+  };
+</script>
+
+</body>
+</html>

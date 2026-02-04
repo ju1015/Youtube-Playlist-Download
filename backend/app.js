@@ -7,6 +7,15 @@ app.use(express.urlencoded({extended:true}));
 app.set('view engine','ejs');
 
 let cachedVideos=[];
+const path = require("path");
+
+const DOWNLOAD_DIR = path.join(
+  "C:",
+  "Users",
+  "Rupayan",
+  "Downloads"
+);
+let progressClients = [];
 
 function getPlaylistVideos(url) {
   return new Promise((resolve, reject) => {
@@ -60,21 +69,48 @@ function downloadSingleVideo(video) {
 
     const ytdlp = spawn("yt-dlp", [
       "--js-runtimes", "node",
+      // download best streams
       "-f", "bv*+ba/b",
-      "--merge-output-format", "mp4",
-      "-o", "downloads/%(title)s.%(ext)s",
+
+      // 🔥 force Windows-compatible output
+      "--recode-video", "mp4",
+      "--audio-format", "aac",
+      "--progress",
+      "--newline",
+      "-o", path.join(DOWNLOAD_DIR, "%(title)s.%(ext)s"),
       videoUrl
     ]);
+
+    
+
+    ytdlp.stderr.on("data", data => {
+       const text = data.toString();
+
+      // yt-dlp prints progress like: " 45.3%"
+      const percentMatch = text.match(/(\d+\.\d+)%/);
+
+      if (percentMatch) {
+        const percent = percentMatch[1];
+
+        // 🔥 SEND TO ALL CONNECTED USERS
+        progressClients.forEach(res => {
+          res.write(`data: ${percent}\n\n`);
+        });
+      }
+
+    });
 
     ytdlp.stdout.on("data", data => {
       console.log(data.toString());
     });
 
-    ytdlp.stderr.on("data", data => {
-      console.log(data.toString());
+    ytdlp.on("close", () => {
+      progressClients.forEach(res => {
+        res.write(`data: completed\n\n`);
+      });
+      resolve();
     });
 
-    ytdlp.on("close", () => resolve());
     ytdlp.on("error", reject);
   });
 }
@@ -110,7 +146,7 @@ app.post('/startDownload', async (req, res) => {
     return res.status(400).send("Invalid range");
   }
 
-  res.send(`Downloading videos from ${start} to ${end}`);
+  res.redirect("/progressPage");
 
   // 🔥 Download sequentially (safe)
   for (let i = start; i <= end; i++) {
@@ -121,6 +157,23 @@ app.post('/startDownload', async (req, res) => {
 
   console.log("All downloads completed");
 });
+
+app.get("/progress", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  progressClients.push(res);
+
+  req.on("close", () => {
+    progressClients = progressClients.filter(c => c !== res);
+  });
+});
+
+app.get("/progressPage", (req, res) => {
+  res.render("progress");
+});
+
 
 
 app.listen(3000,()=>{
